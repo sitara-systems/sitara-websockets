@@ -27,7 +27,7 @@
 #include <vector>
 #include <websocketpp/client.hpp>
 #include <websocketpp/common/connection_hdl.hpp>
-#include <websocketpp/config/asio_no_tls_client.hpp>
+#include <websocketpp/config/asio_client.hpp>
 
 namespace sitara {
 namespace websocket {
@@ -54,7 +54,7 @@ class Connection {
     ConnectionStatus getStatus() { return mStatus; }
 
     void recordMessage(
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             message) {
         if (message->get_opcode() == websocketpp::frame::opcode::text) {
             mMessages.push_back(message->get_payload());
@@ -106,14 +106,14 @@ class Connection {
     void setOnOpenFn(
         std::function<
             void(std::shared_ptr<Connection> connection,
-                 websocketpp::client<websocketpp::config::asio_client>* client,
+                 websocketpp::client<websocketpp::config::asio_tls_client>* client,
                  websocketpp::connection_hdl handle)> response) {
         mOnOpenFn = response;
     }
 
     void callOnOpenFn(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         if (mOnOpenFn) {
             mOnOpenFn(connection, client, handle);
@@ -123,14 +123,14 @@ class Connection {
     void setOnFailFn(
         std::function<
             void(std::shared_ptr<Connection> connection,
-                 websocketpp::client<websocketpp::config::asio_client>* client,
+                 websocketpp::client<websocketpp::config::asio_tls_client>* client,
                  websocketpp::connection_hdl handle)> response) {
         mOnFailFn = response;
     }
 
     void callOnFailFn(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         if (mOnFailFn) {
             mOnFailFn(connection, client, handle);
@@ -140,14 +140,14 @@ class Connection {
     void setOnCloseFn(
         std::function<
             void(std::shared_ptr<Connection> connection,
-                 websocketpp::client<websocketpp::config::asio_client>* client,
+                 websocketpp::client<websocketpp::config::asio_tls_client>* client,
                  websocketpp::connection_hdl handle)> response) {
         mOnCloseFn = response;
     }
 
     void callOnCloseFn(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         if (mOnCloseFn) {
             mOnCloseFn(connection, client, handle);
@@ -157,14 +157,14 @@ class Connection {
     void setOnReceiveFn(
         std::function<void(
             websocketpp::connection_hdl handle,
-            websocketpp::client<websocketpp::config::asio_client>::message_ptr
+            websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
                 message)> response) {
         mOnReceiveFn = response;
     }
 
     void callOnReceiveFn(
         websocketpp::connection_hdl handle,
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             message) {
         if (mOnReceiveFn) {
             mOnReceiveFn(handle, message);
@@ -181,22 +181,22 @@ class Connection {
     std::vector<std::string> mMessages;
     std::function<void(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle)>
         mOnOpenFn;
     std::function<void(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle)>
         mOnFailFn;
     std::function<void(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle)>
         mOnCloseFn;
     std::function<void(
         websocketpp::connection_hdl handle,
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             message)>
         mOnReceiveFn;
 };

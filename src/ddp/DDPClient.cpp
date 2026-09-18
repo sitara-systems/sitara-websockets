@@ -39,10 +39,13 @@ int DDPClient::connect(const std::string& uri) {
     mConnectionId = Client::connect(uri);
     std::shared_ptr<sitara::websocket::Connection> connection =
         getConnection(mConnectionId);
+    if (connection == nullptr) {
+        return mConnectionId;
+    }
 
     connection->setOnOpenFn(
         [&](std::shared_ptr<Connection> connection,
-            websocketpp::client<websocketpp::config::asio_client>* client,
+            websocketpp::client<websocketpp::config::asio_tls_client>* client,
             websocketpp::connection_hdl handle) {
             Json::Value openMsg;
             openMsg["msg"] = "connect";
@@ -59,7 +62,7 @@ int DDPClient::connect(const std::string& uri) {
 
     connection->setOnReceiveFn(
         [&](websocketpp::connection_hdl handle,
-            websocketpp::client<websocketpp::config::asio_client>::message_ptr
+            websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
                 message) {
             // std::printf("Received Message : %s\n\n",
             // message->get_payload().c_str());

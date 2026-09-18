@@ -30,7 +30,7 @@
 #include <thread>
 #include <utility>
 #include <websocketpp/client.hpp>
-#include <websocketpp/config/asio_no_tls_client.hpp>
+#include <websocketpp/config/asio_client.hpp>
 
 #include "Connection.h"
 #include "Endpoint.h"
@@ -43,10 +43,33 @@ class Client : public Endpoint {
         mClient.clear_access_channels(websocketpp::log::alevel::all);
         mClient.clear_error_channels(websocketpp::log::elevel::all);
         mClient.init_asio();
+        mClient.set_tls_init_handler(std::bind(&Client::onTlsInit, std::placeholders::_1));
         mClient.start_perpetual();
         mThread = std::thread(
-            &websocketpp::client<websocketpp::config::asio_client>::run,
+            &websocketpp::client<websocketpp::config::asio_tls_client>::run,
             &mClient);
+    }
+
+    // wss:// connections negotiate encryption using this context; certificate
+    // verification is intentionally left at the OpenSSL default (no peer
+    // verification) since this machine's OpenSSL install has no CA bundle
+    // configured, which was confirmed to break verification against the
+    // Meteor Galaxy TLS endpoint this client talks to.
+    static websocketpp::lib::shared_ptr<websocketpp::lib::asio::ssl::context>
+    onTlsInit(websocketpp::connection_hdl) {
+        namespace asio_ssl = websocketpp::lib::asio::ssl;
+        websocketpp::lib::shared_ptr<asio_ssl::context> ctx =
+            websocketpp::lib::make_shared<asio_ssl::context>(
+                asio_ssl::context::tlsv12_client);
+        try {
+            ctx->set_options(asio_ssl::context::default_workarounds |
+                             asio_ssl::context::no_sslv2 |
+                             asio_ssl::context::no_sslv3 |
+                             asio_ssl::context::single_dh_use);
+        } catch (std::exception& e) {
+            std::printf("TLS init error: %s\n", e.what());
+        }
+        return ctx;
     }
 
     ~Client() {
@@ -80,7 +103,7 @@ class Client : public Endpoint {
 
     std::shared_ptr<Connection> createConnection(
         int id,
-        websocketpp::client<websocketpp::config::asio_client>::connection_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::connection_ptr
             connection) {
         std::shared_ptr<Connection> newConnection(new Connection(
             mNextId, connection->get_handle(), connection->get_uri()->str()));
@@ -92,7 +115,7 @@ class Client : public Endpoint {
 
     int connect(const std::string& uri) {
         std::error_code errorCode;
-        websocketpp::client<websocketpp::config::asio_client>::connection_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::connection_ptr
             connection = mClient.get_connection(uri, errorCode);
         if (errorCode) {
             std::printf("Connect initialization error: %s\n",
@@ -138,7 +161,7 @@ class Client : public Endpoint {
     void send(int id, const std::string& message) {
         std::error_code errorCode;
         std::shared_ptr<Connection> connection = getConnection(id);
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             messagePtr;
         if (connection != nullptr) {
             mClient.send(connection->getHandle(), message,
@@ -156,7 +179,7 @@ class Client : public Endpoint {
     void send(int id, void const* payload, size_t length) {
         std::error_code errorCode;
         std::shared_ptr<Connection> connection = getConnection(id);
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             messagePtr;
         if (connection != nullptr) {
             mClient.send(connection->getHandle(), payload, length,
@@ -172,7 +195,7 @@ class Client : public Endpoint {
     }
 
     void send(int id,
-              websocketpp::client<websocketpp::config::asio_client>::message_ptr
+              websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
                   message) {
         std::error_code errorCode;
         std::shared_ptr<Connection> connection = getConnection(id);
@@ -189,10 +212,10 @@ class Client : public Endpoint {
 
     static void onOpen(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         connection->setStatus(ConnectionStatus::OPEN);
-        websocketpp::client<websocketpp::config::asio_client>::connection_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::connection_ptr
             clientConnection = client->get_con_from_hdl(handle);
         connection->setEndpoint(
             clientConnection->get_response_header("Server"));
@@ -203,11 +226,11 @@ class Client : public Endpoint {
 
     static void onFail(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         std::printf("Client failed to connect.\n");
         connection->setStatus(ConnectionStatus::FAILED);
-        websocketpp::client<websocketpp::config::asio_client>::connection_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::connection_ptr
             clientConnection = client->get_con_from_hdl(handle);
         connection->setEndpoint(
             clientConnection->get_response_header("Server"));
@@ -217,10 +240,10 @@ class Client : public Endpoint {
 
     static void onClose(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle) {
         connection->setStatus(ConnectionStatus::CLOSED);
-        websocketpp::client<websocketpp::config::asio_client>::connection_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::connection_ptr
             clientConnection = client->get_con_from_hdl(handle);
         // sprintf would be sloppy here, so I'm using stringstreams
         // I'm not typically a fan of stringstreams :(
@@ -235,16 +258,16 @@ class Client : public Endpoint {
 
     static void onReceive(
         std::shared_ptr<Connection> connection,
-        websocketpp::client<websocketpp::config::asio_client>* client,
+        websocketpp::client<websocketpp::config::asio_tls_client>* client,
         websocketpp::connection_hdl handle,
-        websocketpp::client<websocketpp::config::asio_client>::message_ptr
+        websocketpp::client<websocketpp::config::asio_tls_client>::message_ptr
             message) {
         connection->callOnReceiveFn(handle, message);
         connection->recordMessage(message);
     }
 
    protected:
-    websocketpp::client<websocketpp::config::asio_client> mClient;
+    websocketpp::client<websocketpp::config::asio_tls_client> mClient;
     std::thread mThread;
 };
 }  // namespace websocket
