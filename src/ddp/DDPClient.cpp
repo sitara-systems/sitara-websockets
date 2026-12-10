@@ -25,15 +25,28 @@
 namespace sitara {
 namespace websocket {
 
+namespace {
+int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+}  // namespace
+
 DDPClient::DDPClient() : Client() {
     mConnectionId = -1;
     mIsConnected = false;
+    mLastMessageTimeMs = nowMs();
     mOnAddedFn = nullptr;
     mOnChangedFn = nullptr;
     mOnRemovedFn = nullptr;
 }
 
 DDPClient::~DDPClient() = default;
+
+double DDPClient::secondsSinceLastMessage() {
+    return (nowMs() - mLastMessageTimeMs.load()) / 1000.0;
+}
 
 int DDPClient::connect(const std::string& uri) {
     mConnectionId = Client::connect(uri);
@@ -58,7 +71,24 @@ int DDPClient::connect(const std::string& uri) {
 
             Json::StyledWriter writer;
             send(mConnectionId, writer.write(openMsg));
+            mLastMessageTimeMs = nowMs();
         });
+
+    // A real close/fail still leaves mIsConnected stuck at whatever the last
+    // DDP-level "connected"/"failed" message set it to -- those are
+    // Meteor-protocol messages, not transport events, so a true socket
+    // close or connect failure never reached this flag before. Clearing it
+    // here lets callers' isConnected() checks notice a real disconnect
+    // instead of believing the stale connection is still good forever.
+    connection->setOnCloseFn(
+        [&](std::shared_ptr<Connection> connection,
+            websocketpp::client<websocketpp::config::asio_tls_client>* client,
+            websocketpp::connection_hdl handle) { mIsConnected = false; });
+
+    connection->setOnFailFn(
+        [&](std::shared_ptr<Connection> connection,
+            websocketpp::client<websocketpp::config::asio_tls_client>* client,
+            websocketpp::connection_hdl handle) { mIsConnected = false; });
 
     connection->setOnReceiveFn(
         [&](websocketpp::connection_hdl handle,
@@ -66,6 +96,13 @@ int DDPClient::connect(const std::string& uri) {
                 message) {
             // std::printf("Received Message : %s\n\n",
             // message->get_payload().c_str());
+
+            // Count every inbound frame -- including ones below that end up
+            // ignored -- as a sign the connection is alive, so a silent
+            // NAT/firewall idle-eviction (no close frame, no RST) is still
+            // caught by secondsSinceLastMessage() even though it never
+            // triggers setOnCloseFn/setOnFailFn above.
+            mLastMessageTimeMs = nowMs();
 
             Json::Value receivedMsg;
             mJsonReader.parse(message->get_payload(), receivedMsg);
@@ -189,6 +226,12 @@ void DDPClient::unsubscribe(const std::string& subscriptionId) {
 
     Json::StyledWriter writer;
     send(mConnectionId, writer.write(unsubMsg));
+}
+
+void DDPClient::resetSubscriptions() {
+    std::lock_guard<std::mutex> lock(mSubscriptionMutex);
+    mSubscriptionMap.clear();
+    mSubscriptionStatus.clear();
 }
 
 void DDPClient::setOnAddedFn(std::function<void(std::string collection,

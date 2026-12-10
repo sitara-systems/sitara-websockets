@@ -23,6 +23,8 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <mutex>
 #include <random>
@@ -43,10 +45,25 @@ class DDPClient : public Client {
     ~DDPClient();
     int connect(const std::string& uri);
     bool isConnected();
+    // Seconds since the last message of any kind (including server pings)
+    // was received on this connection. A silently-dropped socket (e.g. a
+    // NAT/firewall idle eviction that sends neither a close frame nor a
+    // TCP reset) never fires onClose/onFail, so callers should treat a
+    // large value here as a dead connection and force a reconnect.
+    double secondsSinceLastMessage();
     ddp::SubscriptionStatus getSubscriptionStatus(
         const std::string& subscriptionName);
     std::string subscribe(const std::string& name);
     void unsubscribe(const std::string& subscriptionId);
+    // Forgets all subscription bookkeeping (name/id/status). subscribe()
+    // uses map::insert, which leaves an existing "name" entry (and its
+    // last-known status, e.g. READY) untouched -- so after reconnecting a
+    // dropped socket, getSubscriptionStatus() would keep reporting the old
+    // connection's stale READY instead of CONNECTING/UNSUBSCRIBED on the
+    // new one, and the caller would wrongly think it has a live
+    // subscription without ever having resent "sub". Call this before
+    // re-subscribing on a fresh connection.
+    void resetSubscriptions();
     void setOnAddedFn(std::function<void(std::string collection,
                                          std::string documentId,
                                          Json::Value fields)> fn);
@@ -63,6 +80,7 @@ class DDPClient : public Client {
     int mConnectionId;
     Json::Reader mJsonReader;
     std::atomic<bool> mIsConnected;
+    std::atomic<int64_t> mLastMessageTimeMs;
     bool mIsReady;
     std::string mSession;
     std::mutex mSubscriptionMutex;
